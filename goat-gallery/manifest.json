@@ -1,5 +1,33 @@
 [
   {
+    "file": "JY5.jpg",
+    "landscape": false
+  },
+  {
+    "file": "JY4.jpg",
+    "landscape": false
+  },
+  {
+    "file": "EH3.jpg",
+    "landscape": true
+  },
+  {
+    "file": "DL4.jpg",
+    "landscape": true
+  },
+  {
+    "file": "ME.jpg",
+    "landscape": false
+  },
+  {
+    "file": "MC5.jpg",
+    "landscape": true
+  },
+  {
+    "file": "CH2.jpg",
+    "landscape": false
+  },
+  {
     "file": "MC2.jpg",
     "landscape": false
   },
