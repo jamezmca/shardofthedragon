@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Club Attendance Processor</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; }
+  textarea { width: 100%; box-sizing: border-box; font-family: monospace; }
+  .row { margin: 8px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  table { border-collapse: collapse; margin-top: 10px; width: 100%; }
+  th, td { border: 1px solid #999; padding: 4px 8px; text-align: left; }
+  th { cursor: pointer; background: #eee; }
+  tr.pass { background: #c8f7c5; }
+  tr.fail { background: #f7c5c5; }
+  #copyStatus { font-size: 0.9em; color: green; }
+</style>
+</head>
+<body>
+
+<h1>Club Attendance Processor</h1>
+
+<div class="row">
+  <label>Title: <input id="titleInput" type="text" placeholder="save name"></label>
+  <select id="loadSelect"></select>
+  <button id="loadBtn">Load</button>
+</div>
+
+<textarea id="idsInput" rows="18" placeholder="Paste IDs here, space or comma separated"></textarea>
+
+<div class="row">
+  <button id="saveBtn">Save</button>
+  <label>Min count: <input id="minCount" type="number" value="1" min="1" style="width:60px"></label>
+  <button id="processBtn">Process</button>
+</div>
+
+<div id="outputSection" style="display:none">
+  <div class="row">
+    <label><input type="checkbox" id="showPassedOnly"> Show only passed IDs</label>
+    <button id="copyBtn">Copy passed IDs as CSV</button>
+    <span id="copyStatus"></span>
+  </div>
+  <table id="resultsTable">
+    <thead>
+      <tr>
+        <th data-key="id">ID</th>
+        <th data-key="count">Count</th>
+        <th data-key="pass">Status</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+const SAVE_KEY = 'clubAttenderSaves';
+const SAMPLE_NAME = 'Sample Data (built-in)';
+
+// deterministic seeded RNG so the sample dataset is stable across reloads
+function makeRng(seed) {
+  return function () {
+    seed = (seed * 9301 + 49297) % 233280;
+    return seed / 233280;
+  };
+}
+
+function buildSampleIds() {
+  const rng = makeRng(42);
+  const list = [];
+  const total = 300;
+  for (let i = 0; i < total; i++) {
+    // membership pool grows over time, simulating new joiners
+    const poolSize = Math.min(40, 6 + Math.floor(i / 6));
+    const idx = Math.floor(rng() * poolSize);
+    list.push('member' + String(idx + 1).padStart(2, '0'));
+  }
+  return list.join(', ');
+}
+const SAMPLE_IDS = buildSampleIds();
+
+function getSaves() {
+  try {
+    return JSON.parse(localStorage.getItem(SAVE_KEY)) || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function setSaves(saves) {
+  localStorage.setItem(SAVE_KEY, JSON.stringify(saves));
+}
+
+function refreshLoadSelect() {
+  const select = document.getElementById('loadSelect');
+  const saves = getSaves();
+  select.innerHTML = '';
+  const sampleOpt = document.createElement('option');
+  sampleOpt.value = SAMPLE_NAME;
+  sampleOpt.textContent = SAMPLE_NAME;
+  select.appendChild(sampleOpt);
+  Object.keys(saves).sort().forEach(title => {
+    const opt = document.createElement('option');
+    opt.value = title;
+    opt.textContent = title;
+    select.appendChild(opt);
+  });
+}
+
+function doSave() {
+  const title = document.getElementById('titleInput').value.trim();
+  if (!title) return;
+  if (title.toLowerCase() === SAMPLE_NAME.toLowerCase()) {
+    alert('Cannot overwrite the built-in sample data. Choose a different title.');
+    return false;
+  }
+  const saves = getSaves();
+  saves[title] = document.getElementById('idsInput').value;
+  setSaves(saves);
+  refreshLoadSelect();
+  return true;
+}
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+  if (doSave()) alert('Saved.');
+});
+
+document.getElementById('loadBtn').addEventListener('click', () => {
+  const selected = document.getElementById('loadSelect').value;
+  if (!selected) return;
+  if (selected === SAMPLE_NAME) {
+    document.getElementById('idsInput').value = SAMPLE_IDS;
+  } else {
+    const saves = getSaves();
+    document.getElementById('idsInput').value = saves[selected] || '';
+  }
+  document.getElementById('titleInput').value = selected;
+});
+
+let currentResults = [];
+let sortKey = null;
+let sortDir = 1;
+
+function parseIds(text) {
+  return text.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function computeResults() {
+  const text = document.getElementById('idsInput').value;
+  const minCount = parseInt(document.getElementById('minCount').value, 10) || 0;
+  const ids = parseIds(text);
+  if (ids.length === 0) return [];
+
+  const counts = {};
+  ids.forEach(id => {
+    counts[id] = (counts[id] || 0) + 1;
+  });
+
+  return Object.keys(counts).map(id => ({
+    id,
+    count: counts[id],
+    pass: counts[id] >= minCount
+  }));
+}
+
+function renderTable() {
+  const tbody = document.querySelector('#resultsTable tbody');
+  tbody.innerHTML = '';
+  const showPassedOnly = document.getElementById('showPassedOnly').checked;
+
+  let rows = currentResults.slice();
+  if (sortKey) {
+    rows.sort((a, b) => {
+      const av = a[sortKey], bv = b[sortKey];
+      if (av < bv) return -1 * sortDir;
+      if (av > bv) return 1 * sortDir;
+      return 0;
+    });
+  }
+  if (showPassedOnly) rows = rows.filter(r => r.pass);
+
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.className = r.pass ? 'pass' : 'fail';
+    tr.innerHTML = `<td>${r.id}</td><td>${r.count}</td><td>${r.pass ? 'Pass' : 'Fail'}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('processBtn').addEventListener('click', () => {
+  const title = document.getElementById('titleInput').value.trim();
+  if (title && title.toLowerCase() !== SAMPLE_NAME.toLowerCase()) {
+    doSave();
+  }
+  currentResults = computeResults();
+  document.getElementById('outputSection').style.display = currentResults.length ? '' : 'none';
+  renderTable();
+});
+
+document.querySelectorAll('#resultsTable th').forEach(th => {
+  th.addEventListener('click', () => {
+    const key = th.dataset.key;
+    if (sortKey === key) {
+      sortDir *= -1;
+    } else {
+      sortKey = key;
+      sortDir = 1;
+    }
+    renderTable();
+  });
+});
+
+document.getElementById('showPassedOnly').addEventListener('change', renderTable);
+
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const passedIds = currentResults.filter(r => r.pass).map(r => r.id);
+  const csv = passedIds.join(',');
+  navigator.clipboard.writeText(csv).then(() => {
+    const status = document.getElementById('copyStatus');
+    status.textContent = 'Copied!';
+    setTimeout(() => status.textContent = '', 1500);
+  });
+});
+
+refreshLoadSelect();
+</script>
+
+</body>
+</html>
